@@ -1,5 +1,6 @@
 import type { Code } from '@/types/code'
 import { supabase } from '@/lib/supabase'
+import { EXCHANGE_CODE_RULE_HINT, isValidExchangeCode } from '@/lib/exchange-code'
 
 type CodeRow = {
   id: number
@@ -57,22 +58,16 @@ function mapRowToCode(row: CodeRow): Code {
   }
 }
 
-const ADMIN_PASSWORD_FALLBACK = '123456'
-const EXCHANGE_CODE_REGEX = /^[a-zA-Z0-9\u4e00-\u9fa5]+$/
-const EXCHANGE_CODE_RULE_HINT = '兑换码仅支持字母、数字及中文'
-
 function requireAdminPassword(password: string) {
   const typed = password.trim()
   const expected = import.meta.env.VITE_ADMIN_PASSWORD
-  const allow = [expected, ADMIN_PASSWORD_FALLBACK].filter(Boolean)
-  if (!typed || !allow.includes(typed)) throw new Error('管理员密码错误')
+  if (!typed || !expected || typed !== expected) throw new Error('管理员密码错误')
 }
 
 export function verifyAdminPassword(password: string): boolean {
   const typed = password.trim()
   const expected = import.meta.env.VITE_ADMIN_PASSWORD
-  const allow = [expected, ADMIN_PASSWORD_FALLBACK].filter(Boolean)
-  return Boolean(typed && allow.includes(typed))
+  return Boolean(typed && expected && typed === expected)
 }
 
 export async function listCodes(game?: string, opts?: { includeInvalid?: boolean }): Promise<Code[]> {
@@ -109,7 +104,7 @@ export async function addCode(input: AddCodeInput): Promise<void> {
   requireAdminPassword(input.password)
   const codeText = input.codeText.trim()
   if (!codeText) throw new Error('兑换码不能为空')
-  if (!EXCHANGE_CODE_REGEX.test(codeText)) throw new Error(EXCHANGE_CODE_RULE_HINT)
+  if (!isValidExchangeCode(codeText)) throw new Error(EXCHANGE_CODE_RULE_HINT)
 
   const diamond = (input.diamondReward ?? '').trim()
   const other = (input.otherReward ?? '').trim()
@@ -152,7 +147,7 @@ export async function updateCode(input: UpdateCodeInput): Promise<void> {
 
   const ct = input.codeText.trim()
   if (!ct) throw new Error('兑换码不能为空')
-  if (!EXCHANGE_CODE_REGEX.test(ct)) throw new Error(EXCHANGE_CODE_RULE_HINT)
+  if (!isValidExchangeCode(ct)) throw new Error(EXCHANGE_CODE_RULE_HINT)
 
   const diamond = (input.diamondReward ?? '').trim()
   const other = (input.otherReward ?? '').trim()

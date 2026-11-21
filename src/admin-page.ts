@@ -15,6 +15,7 @@ import {
   verifyAdminPassword,
 } from '@/lib/codes-api'
 import { APP_VERSION } from '@/constants/version'
+import { EXCHANGE_CODE_RULE_HINT, isValidExchangeCode } from '@/lib/exchange-code'
 import { initCollapsibleSections } from '@/lib/init-collapsible-sections'
 
 registerNikkiServiceWorker()
@@ -22,8 +23,6 @@ warnIfVapidKeysMissingInClient()
 import { format } from 'date-fns'
 
 const ADMIN_PASSWORD_KEY = 'admin_password'
-const EXCHANGE_CODE_REGEX = /^[a-zA-Z0-9\u4e00-\u9fa5]+$/
-const EXCHANGE_CODE_RULE_HINT = '兑换码仅支持字母、数字及中文'
 const SERVER_OPTIONS = {
   '闪耀暖暖': [
     { value: 'SN_CN', label: '国服 (SN_CN)' },
@@ -468,6 +467,11 @@ function escapeHtml(s: string): string {
     .replace(/"/g, '&quot;')
 }
 
+function confirmCodeWithSymbols(codeText: string): boolean {
+  if (!/[^\p{L}\p{N}]/u.test(codeText)) return true
+  return window.confirm(`兑换码包含特殊符号，请确认与官方发布的内容完全一致：\n${codeText}\n\n点击“确定”继续保存，点击“取消”返回修改。`)
+}
+
 function persistPassword(password: string) {
   const trimmed = password.trim()
   if (!trimmed) return
@@ -525,7 +529,7 @@ function renderPendingList() {
           <div style="font-weight:800;">${item.gameName || '未知游戏'}</div>
           <div style="font-size:11px;color:hsl(var(--muted-foreground));">${item.expiryAt ? format(new Date(item.expiryAt), 'yyyy-MM-dd HH:mm') : '无过期时间'}</div>
         </div>
-        <div style="margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-weight:700;">${item.codeText || '(未识别到兑换码)'}</div>
+        <div style="margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-weight:700;">${escapeHtml(item.codeText || '(未识别到兑换码)')}</div>
         <div style="margin-top:6px;font-size:12px;color:hsl(var(--muted-foreground));">区服：${item.server || '默认'} / 钻石：${item.diamondReward || '无'} / 其他：${item.otherReward || '无'}</div>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
           <button type="button" data-action="copy-pending" data-id="${item.id}" style="border:1px solid hsl(var(--border));background:#fff;border-radius:999px;padding:8px 12px;cursor:pointer;font-weight:500;font-size:13px;">${item.copied ? '已复制 ✅' : '一键复制'}</button>
@@ -602,7 +606,7 @@ function renderActiveList() {
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid hsl(var(--border));">
           <div style="min-width:0;flex:1;">
             <div style="font-weight:600;">
-              ${code.gameName} - <code>${code.codeText}</code>${reportBadgeHtml(code)}
+              ${code.gameName} - <code>${escapeHtml(code.codeText)}</code>${reportBadgeHtml(code)}
             </div>
             <div style="margin-top:6px;font-size:12px;color:hsl(var(--muted-foreground));line-height:1.5;">
               区服: ${adminServerLabel(code.server || defaultServerByGame(code.gameName))}<br/>
@@ -672,7 +676,7 @@ function renderExpiredList() {
       (code) => `
       <div style="display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid hsl(var(--border));opacity:0.5;">
         <div style="min-width:0;flex:1;">
-          <div style="font-weight:800;">${code.gameName} - <code>${code.codeText}</code>${reportBadgeHtml(code)}</div>
+          <div style="font-weight:800;">${code.gameName} - <code>${escapeHtml(code.codeText)}</code>${reportBadgeHtml(code)}</div>
           <div style="margin-top:6px;font-size:12px;color:hsl(var(--muted-foreground));">
             区服：${code.server || '默认'} / 已过期：${code.expiryAt ? format(new Date(code.expiryAt), 'yyyy-MM-dd HH:mm') : '未知'} / ${code.diamondReward ? `${diamondSvg()}${code.diamondReward} 钻石` : code.otherReward || code.rewardDesc || ''}
           </div>
@@ -805,13 +809,19 @@ async function refreshSubmissions() {
 form.addEventListener('submit', async (event) => {
   event.preventDefault()
   const data = new FormData(form)
-  status.textContent = '保存中...'
-  status.style.color = 'hsl(var(--muted-foreground))'
 
   try {
     const codeText = String(data.get('codeText') ?? '').trim()
     if (!codeText) throw new Error('兑换码不能为空')
-    if (!EXCHANGE_CODE_REGEX.test(codeText)) throw new Error(EXCHANGE_CODE_RULE_HINT)
+    if (!isValidExchangeCode(codeText)) throw new Error(EXCHANGE_CODE_RULE_HINT)
+    if (!confirmCodeWithSymbols(codeText)) {
+      status.textContent = '已取消保存'
+      status.style.color = 'hsl(var(--muted-foreground))'
+      showAdminToast('已取消保存，请核对兑换码')
+      return
+    }
+    status.textContent = '保存中...'
+    status.style.color = 'hsl(var(--muted-foreground))'
     const diamondReward = String(data.get('diamondReward') ?? '').trim()
     const otherReward = String(data.get('otherReward') ?? '').trim()
 
@@ -1252,9 +1262,15 @@ editSaveBtn.addEventListener('click', async () => {
     status.style.color = '#e11d48'
     return
   }
-  if (!EXCHANGE_CODE_REGEX.test(codeText)) {
+  if (!isValidExchangeCode(codeText)) {
     status.textContent = EXCHANGE_CODE_RULE_HINT
     status.style.color = '#e11d48'
+    return
+  }
+  if (!confirmCodeWithSymbols(codeText)) {
+    status.textContent = '已取消保存'
+    status.style.color = 'hsl(var(--muted-foreground))'
+    showAdminToast('已取消保存，请核对兑换码')
     return
   }
   const expiryAt =

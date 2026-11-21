@@ -10,10 +10,8 @@ type PushRow = {
 
 function verifyAdminPassword(password: string): boolean {
   const expected = (process.env.VITE_ADMIN_PASSWORD || '').trim()
-  const fallback = '123456'
   const typed = password.trim()
-  if (!typed) return false
-  return typed === expected || typed === fallback
+  return Boolean(typed && expected && typed === expected)
 }
 
 function serverLabel(server: string): string {
